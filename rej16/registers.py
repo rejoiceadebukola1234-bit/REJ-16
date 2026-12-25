@@ -1,187 +1,156 @@
-"""
-REJ-16 Processor
-Register Management Unit
 
-Manages:
+"""Register management for the REJ-16 processor."""
 
-- Eight general-purpose registers
-- Six special-purpose registers
-- Four processor status flags
-  """
-
-from .constants import (
-GENERAL_REGISTER_COUNT,
-REGISTER_NAMES,
-RESET_PC,
-RESET_SP,
-RESET_REGISTER_VALUE,
-RESET_FLAGS_VALUE,
-WORD_MASK,
-FLAGS_MASK,
-FLAG_Z,
-FLAG_C,
-FLAG_N,
-FLAG_V,
-)
 
 class RegisterFile:
-"""Manages all REJ-16 CPU registers."""
+    """Manages all REJ-16 CPU registers."""
 
-def __init__(self):
-    self.general = {}
-    self.special = {}
-    self.reset()
+    WORD_MASK = 0xFFFF
+    FLAGS_MASK = 0x000F
 
-# ======================================
-# RESET
-# ======================================
+    GENERAL_REGISTER_COUNT = 8
 
-def reset(self):
-    """Initialize all processor registers."""
-
-    self.general = {
-        name: RESET_REGISTER_VALUE
-        for name in REGISTER_NAMES
-    }
-
-    self.special = {
-        "PC": RESET_PC,
-        "SP": RESET_SP,
-        "IR": RESET_REGISTER_VALUE,
-        "FLAGS": RESET_FLAGS_VALUE,
-        "MAR": RESET_REGISTER_VALUE,
-        "MDR": RESET_REGISTER_VALUE,
-    }
-
-# ======================================
-# GENERAL-PURPOSE REGISTERS
-# ======================================
-
-def read(self, name: str) -> int:
-    """Read a general-purpose register."""
-
-    name = name.upper()
-
-    if name not in self.general:
-        raise ValueError(
-            f"Unknown general-purpose register: {name}"
-        )
-
-    return self.general[name]
-
-def write(self, name: str, value: int):
-    """Write a value to a general-purpose register."""
-
-    name = name.upper()
-
-    if name not in self.general:
-        raise ValueError(
-            f"Unknown general-purpose register: {name}"
-        )
-
-    self.general[name] = value & WORD_MASK
-
-# ======================================
-# SPECIAL-PURPOSE REGISTERS
-# ======================================
-
-def read_special(self, name: str) -> int:
-    """Read a special-purpose register."""
-
-    name = name.upper()
-
-    if name not in self.special:
-        raise ValueError(
-            f"Unknown special register: {name}"
-        )
-
-    return self.special[name]
-
-def write_special(self, name: str, value: int):
-    """Write a special-purpose register."""
-
-    name = name.upper()
-
-    if name not in self.special:
-        raise ValueError(
-            f"Unknown special register: {name}"
-        )
-
-    if name == "FLAGS":
-        self.special[name] = value & FLAGS_MASK
-    else:
-        self.special[name] = value & WORD_MASK
-
-# ======================================
-# FLAGS
-# ======================================
-
-def get_flag(self, flag: int) -> bool:
-    """Check whether a processor flag is set."""
-
-    if flag not in (FLAG_Z, FLAG_C, FLAG_N, FLAG_V):
-        raise ValueError("Invalid REJ-16 flag.")
-
-    return bool(
-        self.special["FLAGS"] & flag
+    SPECIAL_REGISTERS = (
+        "PC",
+        "SP",
+        "IR",
+        "FLAGS",
+        "MAR",
+        "MDR",
     )
 
-def set_flag(self, flag: int, state: bool):
-    """Set or clear a processor flag."""
+    def __init__(self):
+        self.general = [0] * self.GENERAL_REGISTER_COUNT
 
-    if flag not in (FLAG_Z, FLAG_C, FLAG_N, FLAG_V):
-        raise ValueError("Invalid REJ-16 flag.")
+        self.special = {
+            "PC": 0x0200,
+            "SP": 0xFF00,
+            "IR": 0,
+            "FLAGS": 0,
+            "MAR": 0,
+            "MDR": 0,
+        }
 
-    flags = self.special["FLAGS"]
+        self.reset()
 
-    if state:
-        flags |= flag
-    else:
-        flags &= ~flag
+    def reset(self):
+        """Reset all processor registers."""
+        self.general = [0] * self.GENERAL_REGISTER_COUNT
 
-    self.special["FLAGS"] = flags & FLAGS_MASK
+        self.special = {
+            "PC": 0x0200,
+            "SP": 0xFF00,
+            "IR": 0,
+            "FLAGS": 0,
+            "MAR": 0,
+            "MDR": 0,
+        }
 
-def update_flags(
-    self,
-    zero: bool = None,
-    carry: bool = None,
-    negative: bool = None,
-    overflow: bool = None,
-):
-    """Update selected processor flags."""
+    def _register_index(self, register):
+        """Convert a register name or index into an index."""
+        if isinstance(register, int):
+            index = register
 
-    updates = (
-        (FLAG_Z, zero),
-        (FLAG_C, carry),
-        (FLAG_N, negative),
-        (FLAG_V, overflow),
-    )
+        elif isinstance(register, str):
+            name = register.upper()
 
-    for flag, state in updates:
-        if state is not None:
-            self.set_flag(flag, state)
+            if not name.startswith("R") or not name[1:].isdigit():
+                raise ValueError(
+                    f"Invalid general-purpose register: {register}"
+                )
 
-def clear_flags(self):
-    """Clear all processor status flags."""
+            index = int(name[1:])
 
-    self.special["FLAGS"] = 0
+        else:
+            raise TypeError("Register must be a name or integer.")
 
-# ======================================
-# REGISTER INSPECTION
-# ======================================
+        if not 0 <= index < self.GENERAL_REGISTER_COUNT:
+            raise ValueError(f"Invalid register index: {index}")
 
-def dump(self) -> dict:
-    """Return a snapshot of all registers."""
+        return index
 
-    return {
-        "general": self.general.copy(),
-        "special": self.special.copy(),
-    }
+    def read(self, register):
+        """Read a general-purpose register."""
+        index = self._register_index(register)
+        return self.general[index]
 
-def __repr__(self):
-    return (
-        f"REJ-16 Registers("
-        f"PC={self.special['PC']:04X}, "
-        f"SP={self.special['SP']:04X}, "
-        f"FLAGS={self.special['FLAGS']:X})"
-    )
+    def write(self, register, value):
+        """Write a value to a general-purpose register."""
+        index = self._register_index(register)
+
+        if not isinstance(value, int):
+            raise TypeError("Register value must be an integer.")
+
+        self.general[index] = value & self.WORD_MASK
+
+    def read_special(self, register):
+        """Read a special-purpose register."""
+        name = str(register).upper()
+
+        if name not in self.SPECIAL_REGISTERS:
+            raise ValueError(
+                f"Unknown special register: {register}"
+            )
+
+        return self.special[name]
+
+    def write_special(self, register, value):
+        """Write a value to a special-purpose register."""
+        name = str(register).upper()
+
+        if name not in self.SPECIAL_REGISTERS:
+            raise ValueError(
+                f"Unknown special register: {register}"
+            )
+
+        if not isinstance(value, int):
+            raise TypeError("Register value must be an integer.")
+
+        if name == "FLAGS":
+            self.special[name] = value & self.FLAGS_MASK
+        else:
+            self.special[name] = value & self.WORD_MASK
+
+    def get_flag(self, flag):
+        """Check whether a processor flag is set."""
+        if not isinstance(flag, int) or flag not in (
+            0x01, 0x02, 0x04, 0x08
+        ):
+            raise ValueError("Invalid processor flag.")
+
+        return bool(self.special["FLAGS"] & flag)
+
+    def set_flag(self, flag, enabled=True):
+        """Set or clear an individual processor flag."""
+        if not isinstance(flag, int) or flag not in (
+            0x01, 0x02, 0x04, 0x08
+        ):
+            raise ValueError("Invalid processor flag.")
+
+        flags = self.special["FLAGS"]
+
+        if enabled:
+            flags |= flag
+        else:
+            flags &= ~flag
+
+        self.special["FLAGS"] = flags & self.FLAGS_MASK
+
+    def clear_flags(self):
+        """Clear all processor flags."""
+        self.special["FLAGS"] = 0
+
+    def dump(self):
+        """Return a readable snapshot of all registers."""
+        result = {}
+
+        for index, value in enumerate(self.general):
+            result[f"R{index}"] = value
+
+        for name, value in self.special.items():
+            result[name] = value
+
+        return result
+
+    def __repr__(self):
+        return f"RegisterFile({self.dump()})"
