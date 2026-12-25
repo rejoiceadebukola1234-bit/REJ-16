@@ -1,326 +1,134 @@
-"""
-REJ-16 Processor
-Instruction Decoder
+"""Instruction decoder for the REJ-16 processor."""
 
-Decodes 16-bit instruction words into structured instructions.
-
-ISA Version: 1
-"""
-
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .constants import (
-OPCODE_MASK,
-OPCODE_SHIFT,
-OPCODE_SYSTEM,
-OPCODE_MOV,
-OPCODE_MOVI,
-OPCODE_ALU,
-OPCODE_UNARY,
-OPCODE_LOAD,
-OPCODE_STORE,
-OPCODE_BRANCH,
-OPCODE_STACK,
+    OPCODES,
+    SYSTEM_SUBOPCODES,
+    ALU_SUBOPCODES,
+    UNARY_SUBOPCODES,
+    BRANCH_SUBOPCODES,
+    STACK_SUBOPCODES,
+    OPCODE_SHIFT,
+    SUBOPCODE_SHIFT,
+    WORD_MASK,
 )
 
-class DecodeError(Exception):
-"""Raised when an instruction cannot be decoded."""
+
+class InstructionDecodeError(Exception):
+    """Raised when an instruction cannot be decoded."""
+
 
 @dataclass
 class DecodedInstruction:
-"""Structured representation of a decoded instruction."""
+    """Represents one decoded REJ-16 instruction."""
 
-opcode: int
-operation: str
-fields: dict
-length: int = 1
+    mnemonic: str
+    opcode: int
+    subopcode: int = 0
+    destination: int = 0
+    source: int = 0
+    immediate: int = 0
+    addressing_mode: int = 0
+    extension_words: list = field(default_factory=list)
+    length: int = 2
 
-def __repr__(self):
-    return (
-        f"DecodedInstruction("
-        f"operation={self.operation}, "
-        f"fields={self.fields}, "
-        f"length={self.length})"
-    )
 
 class InstructionDecoder:
-"""Decodes REJ-16 instruction words."""
+    """Decodes 16-bit REJ-16 machine instructions."""
 
-SYSTEM_OPERATIONS = {
-    0b0000: "NOP",
-    0b0001: "HALT",
-    0b0010: "RET",
-}
+    def __init__(self):
+        self.opcode_names = {
+            value: key for key, value in OPCODES.items()
+        }
 
-ALU_OPERATIONS = {
-    0b0000: "ADD",
-    0b0001: "SUB",
-    0b0010: "MUL",
-    0b0011: "DIV",
-    0b0100: "AND",
-    0b0101: "OR",
-    0b0110: "XOR",
-    0b0111: "CMP",
-}
+        self.subopcode_names = {
+            "SYSTEM": {
+                value: key for key, value in SYSTEM_SUBOPCODES.items()
+            },
+            "ALU": {
+                value: key for key, value in ALU_SUBOPCODES.items()
+            },
+            "UNARY": {
+                value: key for key, value in UNARY_SUBOPCODES.items()
+            },
+            "BRANCH": {
+                value: key for key, value in BRANCH_SUBOPCODES.items()
+            },
+            "STACK": {
+                value: key for key, value in STACK_SUBOPCODES.items()
+            },
+        }
 
-UNARY_OPERATIONS = {
-    0b0000: "INC",
-    0b0001: "DEC",
-    0b0010: "NOT",
-    0b0011: "SHL",
-    0b0100: "SHR",
-}
+    def decode(self, instruction):
+        if not isinstance(instruction, int):
+            raise InstructionDecodeError(
+                "Instruction must be an integer."
+            )
 
-BRANCH_OPERATIONS = {
-    0b0000: "JMP",
-    0b0001: "JZ",
-    0b0010: "JNZ",
-    0b0011: "JC",
-    0b0100: "JNC",
-    0b0101: "CALL",
-}
+        instruction &= WORD_MASK
 
-STACK_OPERATIONS = {
-    0b0000: "PUSH",
-    0b0001: "POP",
-}
+        opcode = (instruction >> OPCODE_SHIFT) & 0xF
+        group = self.opcode_names.get(opcode)
 
-def decode(self, word: int) -> DecodedInstruction:
-    """Decode one 16-bit instruction word."""
+        if group is None:
+            raise InstructionDecodeError(
+                f"Unknown opcode: 0x{opcode:X}"
+            )
 
-    if not isinstance(word, int) or isinstance(word, bool):
-        raise DecodeError("Instruction word must be an integer.")
+        subopcode = (instruction >> SUBOPCODE_SHIFT) & 0xF
+        destination = (instruction >> 4) & 0xF
+        source = instruction & 0xF
 
-    if not 0 <= word <= 0xFFFF:
-        raise DecodeError(
-            f"Instruction word out of range: {word}"
-        )
+        if group == "SYSTEM":
+            mnemonic = self._get_subopcode("SYSTEM", subopcode)
 
-    opcode = (word & OPCODE_MASK) >> OPCODE_SHIFT
+        elif group == "MOV":
+            mnemonic = "MOV"
 
-    decoders = {
-        OPCODE_SYSTEM: self._decode_system,
-        OPCODE_MOV: self._decode_mov,
-        OPCODE_MOVI: self._decode_movi,
-        OPCODE_ALU: self._decode_alu,
-        OPCODE_UNARY: self._decode_unary,
-        OPCODE_LOAD: self._decode_load,
-        OPCODE_STORE: self._decode_store,
-        OPCODE_BRANCH: self._decode_branch,
-        OPCODE_STACK: self._decode_stack,
-    }
+        elif group == "MOVI":
+            mnemonic = "MOVI"
 
-    if opcode not in decoders:
-        raise DecodeError(
-            f"Unknown primary opcode: {opcode:04b}"
-        )
+        elif group == "ALU":
+            mnemonic = self._get_subopcode("ALU", subopcode)
 
-    return decoders[opcode](word)
+        elif group == "UNARY":
+            mnemonic = self._get_subopcode("UNARY", subopcode)
 
-def _decode_system(self, word):
-    subopcode = (word >> 8) & 0xF
+        elif group == "LOAD":
+            mnemonic = "LOAD"
 
-    if word & 0xFF:
-        raise DecodeError("SYSTEM reserved bits must be zero.")
+        elif group == "STORE":
+            mnemonic = "STORE"
 
-    operation = self.SYSTEM_OPERATIONS.get(subopcode)
+        elif group == "BRANCH":
+            mnemonic = self._get_subopcode("BRANCH", subopcode)
 
-    if operation is None:
-        raise DecodeError(
-            f"Unknown SYSTEM operation: {subopcode:04b}"
-        )
+        elif group == "STACK":
+            mnemonic = self._get_subopcode("STACK", subopcode)
 
-    return DecodedInstruction(
-        opcode=OPCODE_SYSTEM,
-        operation=operation,
-        fields={},
-    )
-
-def _decode_mov(self, word):
-    destination = (word >> 9) & 0x7
-    source = (word >> 6) & 0x7
-
-    if word & 0x3F:
-        raise DecodeError("MOV reserved bits must be zero.")
-
-    return DecodedInstruction(
-        OPCODE_MOV,
-        "MOV",
-        {
-            "destination": destination,
-            "source": source,
-        },
-    )
-
-def _decode_movi(self, word):
-    destination = (word >> 9) & 0x7
-
-    if word & 0x1FF:
-        raise DecodeError("MOVI reserved bits must be zero.")
-
-    return DecodedInstruction(
-        OPCODE_MOVI,
-        "MOVI",
-        {"destination": destination},
-        length=2,
-    )
-
-def _decode_alu(self, word):
-    subopcode = (word >> 8) & 0xF
-    destination = (word >> 5) & 0x7
-    source = (word >> 2) & 0x7
-
-    if word & 0x3:
-        raise DecodeError("ALU reserved bits must be zero.")
-
-    operation = self.ALU_OPERATIONS.get(subopcode)
-
-    if operation is None:
-        raise DecodeError(
-            f"Unknown ALU operation: {subopcode:04b}"
-        )
-
-    return DecodedInstruction(
-        OPCODE_ALU,
-        operation,
-        {
-            "destination": destination,
-            "source": source,
-        },
-    )
-
-def _decode_unary(self, word):
-    subopcode = (word >> 8) & 0xF
-    register = (word >> 5) & 0x7
-    parameter = word & 0x1F
-
-    operation = self.UNARY_OPERATIONS.get(subopcode)
-
-    if operation is None:
-        raise DecodeError(
-            f"Unknown UNARY operation: {subopcode:04b}"
-        )
-
-    if operation in ("INC", "DEC", "NOT") and parameter != 0:
-        raise DecodeError(
-            f"{operation} reserved parameter must be zero."
-        )
-
-    return DecodedInstruction(
-        OPCODE_UNARY,
-        operation,
-        {
-            "register": register,
-            "parameter": parameter,
-        },
-    )
-
-def _decode_load(self, word):
-    destination = (word >> 9) & 0x7
-    mode = (word >> 7) & 0x3
-    base_register = (word >> 4) & 0x7
-
-    if mode == 0b00:
-        if word & 0xF:
-            raise DecodeError("LOAD reserved bits must be zero.")
+        else:
+            raise InstructionDecodeError(
+                f"Unsupported instruction group: {group}"
+            )
 
         return DecodedInstruction(
-            OPCODE_LOAD,
-            "LOAD",
-            {
-                "destination": destination,
-                "mode": mode,
-                "base_register": base_register,
-            },
-        )
-
-    if mode == 0b01:
-        if word & 0x7F:
-            raise DecodeError("LOAD reserved bits must be zero.")
-
-        return DecodedInstruction(
-            OPCODE_LOAD,
-            "LOAD",
-            {
-                "destination": destination,
-                "mode": mode,
-            },
+            mnemonic=mnemonic,
+            opcode=opcode,
+            subopcode=subopcode,
+            destination=destination,
+            source=source,
+            addressing_mode=source & 0x3,
             length=2,
         )
 
-    raise DecodeError("Unsupported LOAD addressing mode.")
+    def _get_subopcode(self, group, subopcode):
+        names = self.subopcode_names.get(group, {})
+        mnemonic = names.get(subopcode)
 
-def _decode_store(self, word):
-    source = (word >> 9) & 0x7
-    mode = (word >> 7) & 0x3
-    base_register = (word >> 4) & 0x7
+        if mnemonic is None:
+            raise InstructionDecodeError(
+                f"Unknown {group} subopcode: 0x{subopcode:X}"
+            )
 
-    if mode == 0b00:
-        if word & 0xF:
-            raise DecodeError("STORE reserved bits must be zero.")
-
-        return DecodedInstruction(
-            OPCODE_STORE,
-            "STORE",
-            {
-                "source": source,
-                "mode": mode,
-                "base_register": base_register,
-            },
-        )
-
-    if mode == 0b01:
-        if word & 0x7F:
-            raise DecodeError("STORE reserved bits must be zero.")
-
-        return DecodedInstruction(
-            OPCODE_STORE,
-            "STORE",
-            {
-                "source": source,
-                "mode": mode,
-            },
-            length=2,
-        )
-
-    raise DecodeError("Unsupported STORE addressing mode.")
-
-def _decode_branch(self, word):
-    subopcode = (word >> 8) & 0xF
-
-    if word & 0xFF:
-        raise DecodeError("BRANCH reserved bits must be zero.")
-
-    operation = self.BRANCH_OPERATIONS.get(subopcode)
-
-    if operation is None:
-        raise DecodeError(
-            f"Unknown BRANCH operation: {subopcode:04b}"
-        )
-
-    return DecodedInstruction(
-        OPCODE_BRANCH,
-        operation,
-        {},
-        length=2,
-    )
-
-def _decode_stack(self, word):
-    subopcode = (word >> 8) & 0xF
-    register = (word >> 5) & 0x7
-
-    if word & 0x1F:
-        raise DecodeError("STACK reserved bits must be zero.")
-
-    operation = self.STACK_OPERATIONS.get(subopcode)
-
-    if operation is None:
-        raise DecodeError(
-            f"Unknown STACK operation: {subopcode:04b}"
-        )
-
-    return DecodedInstruction(
-        OPCODE_STACK,
-        operation,
-        {"register": register},
-    )
+        return mnemonic
