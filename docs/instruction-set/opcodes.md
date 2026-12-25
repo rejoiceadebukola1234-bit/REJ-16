@@ -1,164 +1,390 @@
-REJ-16 Opcode Specification
+REJ-16 Instruction Encoding and Opcode Specification
 
-1. Introduction
+1. Purpose
 
-An opcode is the binary identifier that tells the processor which instruction to execute.
+This document defines the binary encoding of REJ-16 instructions.
 
-The REJ-16 opcode specification defines how instructions are represented in machine code.
+The instruction encoding determines how assembly instructions are represented in memory and how the instruction decoder interprets them.
 
-This document establishes the initial opcode allocation and encoding principles.
+The design uses 16-bit instruction words, a 4-bit primary opcode, family-specific instruction formats, and optional extension words.
 
-2. Instruction Encoding Design
+2. Fundamental Encoding Rules
 
-REJ-16 uses a 16-bit instruction register.
+- Every instruction word is 16 bits.
+- The primary opcode occupies bits 15–12.
+- The remaining 12 bits are interpreted according to the instruction family.
+- Some instructions contain additional 16-bit extension words.
+- All instruction words and extension words occupy two bytes.
+- The program counter stores byte addresses.
+- Instructions and extension words are stored in little-endian byte order.
+- Reserved bits must be zero in version 1.
 
-However, instructions may require additional information, such as:
+3. Primary Opcode Allocation
 
-- Source registers.
-- Destination registers.
-- Immediate values.
-- Memory addresses.
-- Branch destinations.
+Primary opcode| Family| Purpose
+0000| SYSTEM| NOP, HALT, RET
+0001| MOV| Register-to-register transfer
+0010| MOVI| Immediate-to-register transfer
+0011| ALU| Arithmetic and binary logic
+0100| UNARY| Single-register operations
+0101| LOAD| Read memory into a register
+0110| STORE| Write a register to memory
+0111| BRANCH| Conditional and unconditional branches
+1000| Reserved| Future expansion
+1001| STACK| PUSH and POP
+1010–1111| Reserved| Future instruction families
 
-Therefore, REJ-16 will use a variable-length instruction format.
+These assignments are part of REJ-16 ISA version 1.
 
-An instruction consists of:
+4. Register Encoding
 
-- One primary 16-bit instruction word.
-- Zero or more extension words when required.
+General-purpose registers use three-bit identifiers.
 
-Each extension word is 16 bits.
+Register| Binary
+R0| 000
+R1| 001
+R2| 010
+R3| 011
+R4| 100
+R5| 101
+R6| 110
+R7| 111
 
-The Program Counter advances according to the total length of the instruction.
+Special registers are not directly encoded as general-purpose register operands in version 1.
 
-3. Primary Instruction Word
+5. SYSTEM Format
 
-The initial primary instruction word uses this layout:
+Primary opcode: "0000"
 
-Bits| Width| Purpose
-15–12| 4 bits| Opcode
-11–9| 3 bits| Destination register
-8–6| 3 bits| Source register
-5–4| 2 bits| Addressing mode
-3–0| 4 bits| Instruction-specific information
+Bits| Field
+15–12| Primary opcode
+11–8| System operation
+7–0| Reserved
 
-This format supports eight general-purpose registers because three bits can identify R0–R7.
+System operations:
 
-The primary word alone cannot represent every possible operand combination. Extension words will provide additional information.
+Subopcode| Instruction
+0000| NOP
+0001| HALT
+0010| RET
 
-4. Opcode Allocation
+All reserved bits must be zero.
 
-The initial opcode allocation is:
+6. MOV Format
 
-Opcode| Hex| Instruction| Category
-0000| 0x0| NOP| Control
-0001| 0x1| MOV| Data transfer
-0010| 0x2| LOAD| Data transfer
-0011| 0x3| STORE| Data transfer
-0100| 0x4| ADD| Arithmetic
-0101| 0x5| SUB| Arithmetic
-0110| 0x6| MUL| Arithmetic
-0111| 0x7| DIV| Arithmetic
-1000| 0x8| AND| Logical
-1001| 0x9| OR| Logical
-1010| 0xA| XOR| Logical
-1011| 0xB| NOT| Logical
-1100| 0xC| CMP| Comparison
-1101| 0xD| JMP| Control flow
-1110| 0xE| Conditional branch family| Control flow
-1111| 0xF| Extended instruction family| Extended
+Primary opcode: "0001"
 
-This is a provisional allocation. The extended instruction family will provide room for instructions that cannot fit into the primary opcode space.
+Used for transferring data between general-purpose registers.
 
-5. Instruction-Specific Suboperations
+Bits| Field
+15–12| Primary opcode
+11–9| Destination register
+8–6| Source register
+5–0| Reserved
 
-The final four bits may identify suboperations within an opcode family.
+Example:
 
-For example, the conditional branch family may reserve suboperation values for:
+"MOV R1, R2"
 
-Suboperation| Instruction
-0000| JZ
-0001| JNZ
-0010| JC
-0011| JNC
+Copies the value in R2 into R1.
 
-The extended instruction family may reserve suboperations for:
+This instruction occupies one word.
 
-Suboperation| Instruction
+7. MOVI Format
+
+Primary opcode: "0010"
+
+Used for loading a 16-bit immediate value into a register.
+
+First word:
+
+Bits| Field
+15–12| Primary opcode
+11–9| Destination register
+8–0| Reserved
+
+Second word:
+
+- Contains the complete 16-bit immediate value.
+
+Example:
+
+"MOV R1, #500"
+
+The assembler emits the MOVI instruction word followed by an extension word containing 500.
+
+This instruction occupies two words.
+
+8. ALU Format
+
+Primary opcode: "0011"
+
+Used for arithmetic, comparison, and binary logical operations.
+
+Bits| Field
+15–12| Primary opcode
+11–8| ALU subopcode
+7–5| Destination register
+4–2| Source register
+1–0| Reserved
+
+ALU suboperations:
+
+Subopcode| Instruction
+0000| ADD
+0001| SUB
+0010| MUL
+0011| DIV
+0100| AND
+0101| OR
+0110| XOR
+0111| CMP
+
+Examples:
+
+"ADD R1, R2"
+
+"SUB R3, R4"
+
+"CMP R1, R2"
+
+For CMP, the destination field identifies the left operand. The comparison updates flags without modifying that register.
+
+All ALU instructions occupy one word.
+
+9. UNARY Format
+
+Primary opcode: "0100"
+
+Used for operations involving one register.
+
+Bits| Field
+15–12| Primary opcode
+11–8| Operation
+7–5| Register
+4–0| Operation-specific parameter
+
+Operations:
+
+Subopcode| Instruction| Parameter
+0000| INC| Must be zero
+0001| DEC| Must be zero
+0010| NOT| Must be zero
+0011| SHL| Shift count
+0100| SHR| Shift count
+
+For INC, DEC, and NOT, all five parameter bits must be zero.
+
+For SHL and SHR, the parameter contains the shift count from 0 to 31.
+
+These instructions occupy one word.
+
+10. LOAD Format
+
+Primary opcode: "0101"
+
+LOAD transfers a 16-bit value from memory into a general-purpose register.
+
+Two addressing forms are supported.
+
+Register-indirect
+
+Bits| Field
+15–12| Primary opcode
+11–9| Destination register
+8–7| Addressing mode: 00
+6–4| Base register
+3–0| Reserved
+
+Example:
+
+"LOAD R1, [R2]"
+
+Loads the 16-bit value from the memory address stored in R2 into R1.
+
+Absolute addressing
+
+Bits| Field
+15–12| Primary opcode
+11–9| Destination register
+8–7| Addressing mode: 01
+6–0| Reserved
+
+The following extension word contains the 16-bit memory address.
+
+Example:
+
+"LOAD R1, [0x8000]"
+
+This instruction occupies two words.
+
+Addressing modes "10" and "11" are reserved.
+
+11. STORE Format
+
+Primary opcode: "0110"
+
+STORE transfers a 16-bit value from a general-purpose register into memory.
+
+Register-indirect
+
+Bits| Field
+15–12| Primary opcode
+11–9| Source register
+8–7| Addressing mode: 00
+6–4| Base register
+3–0| Reserved
+
+Example:
+
+"STORE [R2], R1"
+
+Stores the value in R1 at the memory address contained in R2.
+
+Absolute addressing
+
+Bits| Field
+15–12| Primary opcode
+11–9| Source register
+8–7| Addressing mode: 01
+6–0| Reserved
+
+The following extension word contains the 16-bit destination address.
+
+Example:
+
+"STORE [0x8000], R1"
+
+This instruction occupies two words.
+
+Addressing modes "10" and "11" are reserved.
+
+12. BRANCH Format
+
+Primary opcode: "0111"
+
+Used for changing the program counter based on a condition.
+
+Bits| Field
+15–12| Primary opcode
+11–8| Branch operation
+7–0| Reserved
+
+The next word contains a signed 16-bit byte displacement.
+
+The displacement is relative to the address immediately after the complete instruction.
+
+Target calculation:
+
+"Target = PC_after_instruction + signed_displacement"
+
+The displacement must be even because instruction addresses are word-aligned.
+
+Branch operations:
+
+Subopcode| Instruction
+0000| JMP
+0001| JZ
+0010| JNZ
+0011| JC
+0100| JNC
+0101| CALL
+
+Examples:
+
+"JMP LOOP"
+
+"JZ FINISH"
+
+"JNZ REPEAT"
+
+"CALL FUNCTION"
+
+The assembler calculates the displacement from the address following the extension word.
+
+CALL pushes the return address, which is the address immediately after its extension word, onto the stack before changing the PC.
+
+All branch instructions occupy two words.
+
+13. STACK Format
+
+Primary opcode: "1001"
+
+Bits| Field
+15–12| Primary opcode
+11–8| Stack operation
+7–5| Register
+4–0| Reserved
+
+Stack operations:
+
+Subopcode| Instruction
 0000| PUSH
 0001| POP
-0010| INC
-0011| DEC
-0100| SHL
-0101| SHR
-0110| CALL
-0111| RET
-1000| HALT
 
-The exact allocation must be checked against the complete instruction format before implementation.
+Examples:
 
-6. Extension Words
+"PUSH R1"
 
-Extension words provide information that does not fit in the primary instruction word.
+"POP R2"
 
-They may contain:
+PUSH stores the selected 16-bit register value on the stack.
 
-- 16-bit immediate values.
-- 16-bit memory addresses.
-- 16-bit branch destinations.
-- Additional instruction operands.
+POP retrieves a 16-bit value from the stack into the selected register.
 
-For example, a future instruction might use:
+These instructions occupy one word.
 
-Primary word: opcode and register information
-Extension word: 16-bit immediate value
+14. Instruction Lengths
 
-The assembler must calculate the complete instruction length and encode extension words in the correct order.
+Instruction family| Length
+SYSTEM| 1 word
+MOV| 1 word
+MOVI| 2 words
+ALU| 1 word
+UNARY| 1 word
+LOAD register-indirect| 1 word
+LOAD absolute| 2 words
+STORE register-indirect| 1 word
+STORE absolute| 2 words
+BRANCH| 2 words
+STACK| 1 word
 
-7. Opcode Decoding
+Each word occupies two bytes.
 
-The CPU decoder will:
+The processor must fetch all extension words before executing an instruction.
 
-1. Read the primary instruction word.
-2. Extract the opcode.
-3. Identify the instruction family.
-4. Decode the destination and source register fields.
-5. Interpret the addressing and instruction-specific fields.
-6. Determine whether extension words are required.
-7. Retrieve any required extension words.
-8. Execute the instruction.
+The PC must ultimately point to the first byte after the complete instruction unless execution changes the control flow.
 
-8. Reserved Opcodes
+15. Reserved Encodings
 
-Opcode and suboperation combinations not assigned to a valid instruction are reserved.
+Reserved primary opcodes and subopcodes must not silently execute as valid instructions.
 
-Executing an invalid or reserved encoding must produce a defined invalid-instruction exception.
+The decoder must identify unsupported encodings and report an illegal-instruction exception.
 
-Reserved combinations must not be silently interpreted as unrelated instructions.
+Reserved fields must contain zero.
 
-9. Encoding Compatibility
+16. Version 1 Instruction Scope
 
-The following components must follow the same opcode specification:
+The initial implementation will support:
 
-- Assembler.
-- Instruction decoder.
-- CPU simulator.
-- Debugger.
-- Future Verilog processor implementation.
+- NOP and HALT
+- MOV and MOVI
+- ADD, SUB, MUL, DIV
+- AND, OR, XOR, NOT
+- CMP
+- INC and DEC
+- SHL and SHR
+- LOAD and STORE
+- JMP, JZ, JNZ, JC, JNC
+- CALL and RET
+- PUSH and POP
 
-Any change to an opcode allocation must be documented and reflected in every affected component.
+Byte-oriented memory instructions, additional addressing modes, and more advanced instruction families are reserved for future versions.
 
-10. Design Status
+17. Compatibility and Versioning
 
-The opcode allocation in this document is provisional.
+This encoding defines REJ-16 ISA version 1.
 
-Before implementation, every instruction must have a complete and unambiguous encoding, including:
+Once the assembler and simulator are implemented, the encoding must be validated with automated tests.
 
-- Opcode.
-- Suboperation where applicable.
-- Register fields.
-- Addressing mode.
-- Immediate or address extension words.
-- Total instruction length.
-
-No assembler or decoder implementation should assume that this provisional table is the final machine-code specification.
+Any later change that alters the meaning or binary layout of an existing instruction must be documented as an ISA compatibility change.
