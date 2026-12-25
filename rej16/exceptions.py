@@ -36,9 +36,18 @@ class DivisionByZeroError(REJ16Exception):
     """Raised when division by zero occurs."""
 
 
-class CPUHaltedError(REJ16Exception):
-    """Raised when execution is attempted on a halted CPU."""
+class ProcessorHaltedError(REJ16Exception):
+    """Raised when execution is attempted after the processor halts."""
 
 
-class CPUFaultError(REJ16Exception):
-    """Raised when the CPU enters a fault state."""
+class ProcessorFaultError(REJ16Exception):
+    """Raised when the processor enters a fault state."""
+
+
+class ExecutionError(REJ16Exception):
+    """Raised when instruction execution fails."""
+
+
+# Backward-compatible aliases.
+CPUHaltedError = ProcessorHaltedError
+CPUFaultError = ProcessorFaultError
