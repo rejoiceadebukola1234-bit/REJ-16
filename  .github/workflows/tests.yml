@@ -2,25 +2,19 @@ name: REJ-16 Tests
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
 
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   test:
-    name: Run REJ-16 Tests
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout REJ-16
         uses: actions/checkout@v4
 
       - name: Set up Python
@@ -33,5 +27,5 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
-      - name: Run integration tests
+      - name: Run REJ-16 tests
         run: python -m unittest discover -s tests -v
