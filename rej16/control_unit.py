@@ -1,197 +1,90 @@
-"""
-REJ-16 Processor
-Control Unit (CU)
-
-Coordinates processor operations, execution states,
-status flags, and control-flow decisions.
-"""
+"""Control unit for the REJ-16 processor."""
 
 from .constants import (
-CPU_STATE_READY,
-CPU_STATE_RUNNING,
-CPU_STATE_HALTED,
-CPU_STATE_FAULT,
-FLAG_Z,
-FLAG_C,
-FLAG_N,
-FLAG_V,
-WORD_MASK,
-WORD_BYTES,
+    CPU_STATES,
+    FLAG_Z,
+    FLAG_C,
+    FLAG_N,
+    FLAG_V,
 )
 
+
 class ControlUnit:
-"""REJ-16 central control unit."""
+    """REJ-16 central control unit."""
 
-def __init__(self, registers):
-    self.registers = registers
-    self.state = CPU_STATE_READY
-    self.fault_reason = None
-    self.instructions_executed = 0
+    def __init__(self):
+        self.reset()
 
-# ======================================
-# PROCESSOR STATE
-# ======================================
+    def reset(self):
+        self.state = CPU_STATES["READY"]
+        self.instruction_count = 0
+        self.last_error = None
 
-def start(self):
-    """Set the processor to running state."""
-
-    if self.state == CPU_STATE_HALTED:
-        raise RuntimeError("Cannot start a halted processor.")
-
-    if self.state == CPU_STATE_FAULT:
-        raise RuntimeError("Cannot start a faulted processor.")
-
-    self.state = CPU_STATE_RUNNING
-
-def halt(self):
-    """Halt processor execution."""
-
-    self.state = CPU_STATE_HALTED
-
-def fault(self, reason):
-    """Place the processor into a fault state."""
-
-    self.state = CPU_STATE_FAULT
-    self.fault_reason = str(reason)
-
-def reset(self):
-    """Reset control-unit state."""
-
-    self.state = CPU_STATE_READY
-    self.fault_reason = None
-    self.instructions_executed = 0
-
-def is_running(self):
-    return self.state == CPU_STATE_RUNNING
-
-def is_halted(self):
-    return self.state == CPU_STATE_HALTED
-
-def is_faulted(self):
-    return self.state == CPU_STATE_FAULT
-
-# ======================================
-# INSTRUCTION TRACKING
-# ======================================
-
-def instruction_completed(self):
-    """Record one successfully completed instruction."""
-
-    self.instructions_executed += 1
-
-# ======================================
-# ALU FLAG MANAGEMENT
-# ======================================
-
-def update_alu_flags(self, result):
-    """
-    Update all four status flags using an ALU result.
-
-    Expected result keys:
-    zero, carry, negative, overflow.
-    """
-
-    required = (
-        "zero",
-        "carry",
-        "negative",
-        "overflow",
-    )
-
-    for key in required:
-        if key not in result:
-            raise ValueError(
-                f"Missing ALU flag result: {key}"
+    def start(self):
+        if self.state == CPU_STATES["FAULT"]:
+            raise RuntimeError(
+                "Cannot start a CPU in the FAULT state."
             )
 
-    self.registers.update_flags(
-        zero=bool(result["zero"]),
-        carry=bool(result["carry"]),
-        negative=bool(result["negative"]),
-        overflow=bool(result["overflow"]),
-    )
+        self.state = CPU_STATES["RUNNING"]
 
-def clear_flags(self):
-    """Clear every processor status flag."""
+    def halt(self):
+        self.state = CPU_STATES["HALTED"]
 
-    self.registers.clear_flags()
+    def fault(self, error=None):
+        self.state = CPU_STATES["FAULT"]
+        self.last_error = str(error) if error is not None else None
 
-# ======================================
-# BRANCH CONDITIONS
-# ======================================
+    def is_halted(self):
+        return self.state == CPU_STATES["HALTED"]
 
-def evaluate_condition(self, condition):
-    """Evaluate an REJ-16 conditional branch."""
+    def is_faulted(self):
+        return self.state == CPU_STATES["FAULT"]
 
-    condition = condition.upper()
+    def is_running(self):
+        return self.state == CPU_STATES["RUNNING"]
 
-    conditions = {
-        "JMP": True,
-        "JZ": self.registers.get_flag(FLAG_Z),
-        "JNZ": not self.registers.get_flag(FLAG_Z),
-        "JC": self.registers.get_flag(FLAG_C),
-        "JNC": not self.registers.get_flag(FLAG_C),
-    }
+    def update_alu_flags(self, registers, alu):
+        flags = 0
 
-    if condition not in conditions:
+        if alu.zero:
+            flags |= FLAG_Z
+        if alu.carry:
+            flags |= FLAG_C
+        if alu.negative:
+            flags |= FLAG_N
+        if alu.overflow:
+            flags |= FLAG_V
+
+        registers.write_special("FLAGS", flags)
+
+    def evaluate_condition(self, condition, registers):
+        flags = registers.read_special("FLAGS")
+
+        condition = condition.upper()
+
+        if condition == "JMP":
+            return True
+
+        if condition == "JZ":
+            return bool(flags & FLAG_Z)
+
+        if condition == "JNZ":
+            return not bool(flags & FLAG_Z)
+
+        if condition == "JC":
+            return bool(flags & FLAG_C)
+
+        if condition == "JNC":
+            return not bool(flags & FLAG_C)
+
         raise ValueError(
-            f"Unsupported branch condition: {condition}"
+            f"Unknown branch condition: {condition}"
         )
 
-    return conditions[condition]
-
-# ======================================
-# PROGRAM COUNTER
-# ======================================
-
-def advance_pc(self, words=1):
-    """Advance PC by the number of fetched instruction words."""
-
-    if not isinstance(words, int) or isinstance(words, bool) or words < 0:
-        raise ValueError("Instruction word count must be non-negative.")
-
-    pc = self.registers.read_special("PC")
-    self.registers.write_special(
-        "PC",
-        (pc + words * WORD_BYTES) & WORD_MASK,
-    )
-
-def set_pc(self, address):
-    """Set the program counter to a byte address."""
-
-    if not isinstance(address, int) or isinstance(address, bool):
-        raise ValueError("Program counter must be an integer.")
-
-    if not 0 <= address <= WORD_MASK:
-        raise ValueError("Program counter is outside 16-bit range.")
-
-    if address % WORD_BYTES != 0:
-        raise ValueError("Program counter must be word-aligned.")
-
-    self.registers.write_special("PC", address)
-
-# ======================================
-# CONTROL INFORMATION
-# ======================================
-
-def status(self):
-    """Return a snapshot of control-unit status."""
-
-    return {
-        "state": self.state,
-        "fault_reason": self.fault_reason,
-        "instructions_executed": self.instructions_executed,
-        "flags": {
-            "Z": self.registers.get_flag(FLAG_Z),
-            "C": self.registers.get_flag(FLAG_C),
-            "N": self.registers.get_flag(FLAG_N),
-            "V": self.registers.get_flag(FLAG_V),
-        },
-    }
-
-def __repr__(self):
-    return (
-        f"REJ-16 ControlUnit("
-        f"state={self.state}, "
-        f"instructions={self.instructions_executed})"
-    )
+    def snapshot(self):
+        return {
+            "state": self.state,
+            "instruction_count": self.instruction_count,
+            "last_error": self.last_error,
+        }
