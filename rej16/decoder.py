@@ -2,133 +2,223 @@
 
 from dataclasses import dataclass, field
 
-from .constants import (
-    OPCODES,
-    SYSTEM_SUBOPCODES,
-    ALU_SUBOPCODES,
-    UNARY_SUBOPCODES,
-    BRANCH_SUBOPCODES,
-    STACK_SUBOPCODES,
-    OPCODE_SHIFT,
-    SUBOPCODE_SHIFT,
-    WORD_MASK,
-)
+from .constants import OPCODES, WORD_MASK
+from .exceptions import InvalidInstructionError
 
 
-class InstructionDecodeError(Exception):
-    """Raised when an instruction cannot be decoded."""
+SYSTEM_NAMES = {
+    0: "NOP",
+    1: "HALT",
+    2: "RET",
+}
+
+ALU_NAMES = {
+    0: "ADD",
+    1: "SUB",
+    2: "MUL",
+    3: "DIV",
+    4: "AND",
+    5: "OR",
+    6: "XOR",
+    7: "CMP",
+}
+
+UNARY_NAMES = {
+    0: "INC",
+    1: "DEC",
+    2: "NOT",
+    3: "SHL",
+    4: "SHR",
+}
+
+BRANCH_NAMES = {
+    0: "JMP",
+    1: "JZ",
+    2: "JNZ",
+    3: "JC",
+    4: "JNC",
+    5: "CALL",
+}
+
+STACK_NAMES = {
+    0: "PUSH",
+    1: "POP",
+}
 
 
 @dataclass
 class DecodedInstruction:
-    """Represents one decoded REJ-16 instruction."""
+    """Decoded REJ-16 instruction."""
 
     mnemonic: str
     opcode: int
     subopcode: int = 0
-    destination: int = 0
-    source: int = 0
-    immediate: int = 0
-    addressing_mode: int = 0
+    operands: dict = field(default_factory=dict)
     extension_words: list = field(default_factory=list)
-    length: int = 2
+    length: int = 1
 
 
 class InstructionDecoder:
-    """Decodes 16-bit REJ-16 machine instructions."""
+    """Decode 16-bit REJ-16 machine instructions."""
 
-    def __init__(self):
-        self.opcode_names = {
-            value: key for key, value in OPCODES.items()
-        }
-
-        self.subopcode_names = {
-            "SYSTEM": {
-                value: key for key, value in SYSTEM_SUBOPCODES.items()
-            },
-            "ALU": {
-                value: key for key, value in ALU_SUBOPCODES.items()
-            },
-            "UNARY": {
-                value: key for key, value in UNARY_SUBOPCODES.items()
-            },
-            "BRANCH": {
-                value: key for key, value in BRANCH_SUBOPCODES.items()
-            },
-            "STACK": {
-                value: key for key, value in STACK_SUBOPCODES.items()
-            },
-        }
-
-    def decode(self, instruction):
-        if not isinstance(instruction, int):
-            raise InstructionDecodeError(
-                "Instruction must be an integer."
+    def decode(self, word):
+        if not isinstance(word, int) or not 0 <= word <= WORD_MASK:
+            raise InvalidInstructionError(
+                "Instruction word must be a 16-bit integer."
             )
 
-        instruction &= WORD_MASK
+        opcode = (word >> 12) & 0xF
+        subopcode = 0
+        operands = {}
+        length = 1
 
-        opcode = (instruction >> OPCODE_SHIFT) & 0xF
-        group = self.opcode_names.get(opcode)
+        if opcode == OPCODES["SYSTEM"]:
+            subopcode = (word >> 8) & 0xF
 
-        if group is None:
-            raise InstructionDecodeError(
-                f"Unknown opcode: 0x{opcode:X}"
-            )
+            if subopcode not in SYSTEM_NAMES:
+                raise InvalidInstructionError(
+                    f"Unknown SYSTEM subopcode: {subopcode}"
+                )
 
-        subopcode = (instruction >> SUBOPCODE_SHIFT) & 0xF
-        destination = (instruction >> 4) & 0xF
-        source = instruction & 0xF
+            mnemonic = SYSTEM_NAMES[subopcode]
 
-        if group == "SYSTEM":
-            mnemonic = self._get_subopcode("SYSTEM", subopcode)
+        elif opcode == OPCODES["MOV"]:
+            destination = (word >> 9) & 0x7
+            source = (word >> 6) & 0x7
 
-        elif group == "MOV":
             mnemonic = "MOV"
+            operands = {
+                "destination": destination,
+                "source": source,
+            }
 
-        elif group == "MOVI":
+        elif opcode == OPCODES["MOVI"]:
+            destination = (word >> 9) & 0x7
+
             mnemonic = "MOVI"
+            operands = {
+                "destination": destination,
+            }
+            length = 2
 
-        elif group == "ALU":
-            mnemonic = self._get_subopcode("ALU", subopcode)
+        elif opcode == OPCODES["ALU"]:
+            subopcode = (word >> 8) & 0xF
 
-        elif group == "UNARY":
-            mnemonic = self._get_subopcode("UNARY", subopcode)
+            if subopcode not in ALU_NAMES:
+                raise InvalidInstructionError(
+                    f"Unknown ALU subopcode: {subopcode}"
+                )
 
-        elif group == "LOAD":
-            mnemonic = "LOAD"
+            destination = (word >> 5) & 0x7
+            source = (word >> 2) & 0x7
 
-        elif group == "STORE":
-            mnemonic = "STORE"
+            mnemonic = ALU_NAMES[subopcode]
+            operands = {
+                "destination": destination,
+                "source": source,
+            }
 
-        elif group == "BRANCH":
-            mnemonic = self._get_subopcode("BRANCH", subopcode)
+        elif opcode == OPCODES["UNARY"]:
+            subopcode = (word >> 8) & 0xF
 
-        elif group == "STACK":
-            mnemonic = self._get_subopcode("STACK", subopcode)
+            if subopcode not in UNARY_NAMES:
+                raise InvalidInstructionError(
+                    f"Unknown UNARY subopcode: {subopcode}"
+                )
+
+            register = (word >> 5) & 0x7
+            amount = word & 0x1F
+
+            mnemonic = UNARY_NAMES[subopcode]
+            operands = {
+                "register": register,
+                "amount": amount if mnemonic in ("SHL", "SHR") else 1,
+            }
+
+        elif opcode in (OPCODES["LOAD"], OPCODES["STORE"]):
+            register = (word >> 9) & 0x7
+            mode = (word >> 7) & 0x3
+            base_register = (word >> 4) & 0x7
+
+            if mode not in (0, 1):
+                raise InvalidInstructionError(
+                    f"Invalid memory addressing mode: {mode}"
+                )
+
+            mnemonic = "LOAD" if opcode == OPCODES["LOAD"] else "STORE"
+
+            operands = {
+                "mode": (
+                    "register_indirect" if mode == 0 else "absolute"
+                ),
+                "base_register": base_register,
+            }
+
+            if mnemonic == "LOAD":
+                operands["destination"] = register
+            else:
+                operands["source"] = register
+
+            if mode == 1:
+                length = 2
+
+        elif opcode == OPCODES["BRANCH"]:
+            subopcode = (word >> 8) & 0xF
+
+            if subopcode not in BRANCH_NAMES:
+                raise InvalidInstructionError(
+                    f"Unknown BRANCH subopcode: {subopcode}"
+                )
+
+            mnemonic = BRANCH_NAMES[subopcode]
+            length = 2
+
+        elif opcode == OPCODES["STACK"]:
+            subopcode = (word >> 8) & 0xF
+
+            if subopcode not in STACK_NAMES:
+                raise InvalidInstructionError(
+                    f"Unknown STACK subopcode: {subopcode}"
+                )
+
+            register = (word >> 5) & 0x7
+
+            mnemonic = STACK_NAMES[subopcode]
+            operands = {
+                "register": register,
+            }
 
         else:
-            raise InstructionDecodeError(
-                f"Unsupported instruction group: {group}"
+            raise InvalidInstructionError(
+                f"Unknown REJ-16 opcode: {opcode}"
             )
 
         return DecodedInstruction(
             mnemonic=mnemonic,
             opcode=opcode,
             subopcode=subopcode,
-            destination=destination,
-            source=source,
-            addressing_mode=source & 0x3,
-            length=2,
+            operands=operands,
+            length=length,
         )
 
-    def _get_subopcode(self, group, subopcode):
-        names = self.subopcode_names.get(group, {})
-        mnemonic = names.get(subopcode)
+    def decode_program(self, words):
+        """Decode a sequence of instruction words."""
+        instructions = []
+        index = 0
 
-        if mnemonic is None:
-            raise InstructionDecodeError(
-                f"Unknown {group} subopcode: 0x{subopcode:X}"
+        while index < len(words):
+            instruction = self.decode(words[index])
+
+            if index + instruction.length > len(words):
+                raise InvalidInstructionError(
+                    "Incomplete instruction: missing extension word."
+                )
+
+            instruction.extension_words = list(
+                words[index + 1:index + instruction.length]
             )
 
-        return mnemonic
+            instructions.append(instruction)
+            index += instruction.length
+
+        return instructions
