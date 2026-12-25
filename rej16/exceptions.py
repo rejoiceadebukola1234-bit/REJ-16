@@ -5,7 +5,6 @@ class REJ16Exception(Exception):
     """Base exception for all REJ-16 processor errors."""
 
 
-# Backward-compatible name.
 REJ16Error = REJ16Exception
 
 
@@ -22,7 +21,15 @@ class InvalidMemoryAccessError(REJ16Exception):
 
 
 class StackError(REJ16Exception):
-    """Raised when a stack operation fails."""
+    """Base exception for stack-related errors."""
+
+
+class StackOverflowError(StackError):
+    """Raised when the stack exceeds its allowed boundary."""
+
+
+class StackUnderflowError(StackError):
+    """Raised when the stack has no available item."""
 
 
 class DivisionByZeroError(REJ16Exception):
