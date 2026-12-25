@@ -1,210 +1,128 @@
-"""
-REJ-16 Processor
-Memory Management Unit (MMU)
-
-Features:
-
-- 64 KiB unified memory
-- 8-bit memory access
-- 16-bit memory access
-- Little-endian byte ordering
-- Address validation
-- Program loading
-- Memory inspection
-  """
+l
+"""Memory system for the REJ-16 processor."""
 
 from .constants import (
-MEMORY_SIZE,
-MEMORY_START,
-MEMORY_END,
-WORD_MASK,
-BYTE_MASK,
-WORD_BYTES,
-PROGRAM_START,
-PROGRAM_END,
-STACK_START,
-STACK_END,
+    MEMORY_SIZE,
+    WORD_MASK,
+    BYTE_MASK,
+    WORD_SIZE,
 )
 
+
 class MemoryError(Exception):
-"""Base exception for REJ-16 memory errors."""
+    """Base exception for REJ-16 memory errors."""
+
 
 class MemoryAddressError(MemoryError):
-"""Raised when a memory address is invalid."""
+    """Raised when an invalid memory address is accessed."""
+
 
 class MemoryAlignmentError(MemoryError):
-"""Reserved for future alignment restrictions."""
+    """Raised when an invalid memory alignment is detected."""
+
 
 class Memory:
-"""Represents the REJ-16 unified memory system."""
+    """Implements 64 KiB of REJ-16 unified memory."""
 
-def __init__(self):
-    self.size = MEMORY_SIZE
-    self.data = bytearray(self.size)
+    def __init__(self, size=MEMORY_SIZE):
+        if not isinstance(size, int) or size <= 0:
+            raise ValueError("Memory size must be positive.")
 
-# ======================================
-# ADDRESS VALIDATION
-# ======================================
+        if size > MEMORY_SIZE:
+            raise ValueError("Memory exceeds REJ-16 address space.")
 
-def validate_address(self, address: int):
-    """Ensure an address is inside the memory space."""
+        self.size = size
+        self.data = bytearray(size)
 
-    if not isinstance(address, int) or isinstance(address, bool):
-        raise MemoryAddressError(
-            f"Invalid memory address: {address}"
-        )
+    def _validate_address(self, address, width=1):
+        if not isinstance(address, int):
+            raise MemoryAddressError("Address must be an integer.")
 
-    if not MEMORY_START <= address <= MEMORY_END:
-        raise MemoryAddressError(
-            f"Memory address out of range: {address:#06x}"
-        )
+        if address < 0 or address + width > self.size:
+            raise MemoryAddressError(
+                f"Memory access out of range: 0x{address:X}"
+            )
 
-def validate_range(self, address: int, size: int):
-    """Validate a complete memory access."""
+    def read_byte(self, address):
+        """Read one byte from memory."""
+        self._validate_address(address)
+        return self.data[address]
 
-    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
-        raise MemoryAddressError(
-            f"Invalid memory access size: {size}"
-        )
+    def write_byte(self, address, value):
+        """Write one byte to memory."""
+        self._validate_address(address)
 
-    self.validate_address(address)
+        if not isinstance(value, int):
+            raise TypeError("Memory value must be an integer.")
 
-    if address + size > self.size:
-        raise MemoryAddressError(
-            f"Memory access exceeds address space: {address:#06x}"
-        )
+        self.data[address] = value & BYTE_MASK
 
-# ======================================
-# BYTE OPERATIONS
-# ======================================
+    def read_word(self, address):
+        """Read a 16-bit little-endian word."""
+        self._validate_address(address, WORD_SIZE)
 
-def read_byte(self, address: int) -> int:
-    """Read one byte from memory."""
+        low = self.data[address]
+        high = self.data[address + 1]
 
-    self.validate_address(address)
+        return low | (high << 8)
 
-    return self.data[address]
+    def write_word(self, address, value):
+        """Write a 16-bit little-endian word."""
+        self._validate_address(address, WORD_SIZE)
 
-def write_byte(self, address: int, value: int):
-    """Write one byte into memory."""
+        if not isinstance(value, int):
+            raise TypeError("Memory value must be an integer.")
 
-    self.validate_address(address)
+        value &= WORD_MASK
 
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise ValueError("Memory values must be integers.")
+        self.data[address] = value & BYTE_MASK
+        self.data[address + 1] = (value >> 8) & BYTE_MASK
 
-    self.data[address] = value & BYTE_MASK
+    def load_program(self, program, start_address=0x0200):
+        """Load program bytes into memory."""
+        if not isinstance(program, (bytes, bytearray, list)):
+            raise TypeError(
+                "Program must be bytes, bytearray, or a list."
+            )
 
-# ======================================
-# WORD OPERATIONS
-# ======================================
+        program = bytes(program)
 
-def read_word(self, address: int) -> int:
-    """Read a 16-bit little-endian word."""
+        if not isinstance(start_address, int):
+            raise MemoryAddressError(
+                "Program start address must be an integer."
+            )
 
-    self.validate_range(address, WORD_BYTES)
+        if start_address < 0 or start_address + len(program) > self.size:
+            raise MemoryAddressError(
+                "Program does not fit in memory."
+            )
 
-    low = self.data[address]
-    high = self.data[address + 1]
+        self.data[start_address:start_address + len(program)] = program
 
-    return low | (high << 8)
+    def clear(self, start=0, end=None):
+        """Clear a memory range."""
+        if end is None:
+            end = self.size
 
-def write_word(self, address: int, value: int):
-    """Write a 16-bit little-endian word."""
+        if not isinstance(start, int) or not isinstance(end, int):
+            raise MemoryAddressError("Invalid memory range.")
 
-    self.validate_range(address, WORD_BYTES)
+        if start < 0 or end < start or end > self.size:
+            raise MemoryAddressError("Memory range is out of bounds.")
 
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise ValueError("Memory values must be integers.")
+        self.data[start:end] = bytes(end - start)
 
-    value &= WORD_MASK
+    def dump(self, start=0, length=32):
+        """Return a hexadecimal memory dump."""
+        if not isinstance(length, int) or length < 0:
+            raise ValueError("Length must be non-negative.")
 
-    self.data[address] = value & BYTE_MASK
-    self.data[address + 1] = (value >> 8) & BYTE_MASK
+        self._validate_address(start, length)
 
-# ======================================
-# MEMORY INITIALIZATION
-# ======================================
+        return bytes(self.data[start:start + length])
 
-def clear(self, value: int = 0):
-    """Fill the complete memory with one byte value."""
+    def __len__(self):
+        return self.size
 
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise ValueError("Memory fill value must be an integer.")
-
-    self.data[:] = bytes([value & BYTE_MASK]) * self.size
-
-# ======================================
-# PROGRAM LOADING
-# ======================================
-
-def load_program(
-    self,
-    program: bytes,
-    start_address: int = PROGRAM_START,
-):
-    """Load a program into the designated program region."""
-
-    if not isinstance(program, (bytes, bytearray)):
-        raise TypeError("Program must be bytes or bytearray.")
-
-    if not isinstance(start_address, int) or isinstance(start_address, bool):
-        raise MemoryAddressError("Invalid program start address.")
-
-    if not PROGRAM_START <= start_address <= PROGRAM_END:
-        raise MemoryAddressError(
-            "Program start address is outside program memory."
-        )
-
-    end_address = start_address + len(program)
-
-    if end_address > PROGRAM_END + 1:
-        raise MemoryAddressError(
-            "Program exceeds the available program memory region."
-        )
-
-    self.data[start_address:end_address] = program
-
-# ======================================
-# MEMORY INSPECTION
-# ======================================
-
-def read_bytes(self, address: int, size: int) -> bytes:
-    """Read a sequence of bytes."""
-
-    self.validate_range(address, size)
-
-    return bytes(self.data[address:address + size])
-
-def dump(self, start: int = 0, end: int = 255) -> str:
-    """Return a hexadecimal memory dump."""
-
-    self.validate_address(start)
-    self.validate_address(end)
-
-    if end < start:
-        raise MemoryAddressError(
-            "End address cannot be smaller than start address."
-        )
-
-    lines = []
-
-    for address in range(start, end + 1, 16):
-        chunk = self.data[address:min(address + 16, end + 1)]
-
-        hex_values = " ".join(
-            f"{value:02X}" for value in chunk
-        )
-
-        lines.append(
-            f"{address:04X}: {hex_values}"
-        )
-
-    return "\n".join(lines)
-
-def __repr__(self):
-    return (
-        f"REJ-16 Memory("
-        f"size={self.size} bytes, "
-        f"capacity={self.size // 1024} KiB)"
-    )
+    def __repr__(self):
+        return f"Memory(size={self.size} bytes)"
